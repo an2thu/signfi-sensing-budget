@@ -29,10 +29,10 @@ CIS 4930/6549 AI for Integrated Sensing and Communication, USF, Fall 2026. Solo 
 * 2026-11-08: Lab to home: train lab, test home = 0.72% (chance 0.36%); train home, test home = 89.5%.
 * 2026-11-13: Milestone check in submitted.
 * 2026-11-30: Final presentation deck built.
-* 2026-12-02: Final report written (ACM format).
+* 2026-12-02: Final report written (ACM format). Real Colab notebook with outputs and result CSVs added.
 
 ## Open items
-* Confirm the loader picks the downlink trace from the home file, and that labels align between files.
+* Confirm labels align between the lab and home files. (Downlink trace confirmed: loader picked csid_home.)
 * Repeat sweeps with 3 seeds for error bars.
 * Test every single antenna and antenna pair.
 * Test combined budgets (for example 2 subcarriers with 100 time steps).

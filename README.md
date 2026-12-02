@@ -25,10 +25,10 @@ WiFi channel state information (CSI) changes when people move near a link, so th
 
 | Path | Contents |
 |---|---|
-| `notebook/SignFi_ISAC_Project.ipynb` | Full pipeline for Google Colab: data download, loading, preprocessing (amplitude + sanitized phase), sensing budget operator, CNN, budget sweeps, lab to home test |
+| `notebook/SignFi_ISAC_Project.ipynb` | Full pipeline for Google Colab, with outputs from the runs used in the report: data download, loading, preprocessing (amplitude + sanitized phase), sensing budget operator, CNN, budget sweeps, lab to home test |
 | `report/` | Final report source in ACM sigconf LaTeX (`main.tex`, `abstract.tex`, `content.tex`, `refs.bib`, figures) and a preview PDF |
 | `figures/` | Report figures and `make_figures.py`, which rebuilds them |
-| `results/results_summary.csv` | Every recorded result in one table |
+| `results/budget_sweep.csv`, `results/generalization.csv` | Raw results from the notebook runs (accuracy, macro F1, params, training time) |
 | `docs/project_plan.md` | Research questions, timeline, progress log, open items |
 
 ## How to reproduce

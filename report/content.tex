@@ -137,7 +137,7 @@ All lab sweep numbers come from a single seed (seed 0) and the fixed split above
 
 \subsection{Full CSI Baseline}
 
-With full CSI the model reaches \textbf{92.21\% accuracy} and \textbf{0.914 macro F1}, with 130,164 parameters and 93 seconds of training. This is about 3.5 points below SignFi's comparable 95.72\% \cite{ma2018signfi}, reasonable given our much smaller network, lack of tuning, and single split instead of five fold cross validation. The baseline is strong enough to serve as a reference, since this study is concerned with relative changes as the budget shrinks rather than with absolute accuracy. Because every class has the same number of test samples, macro F1 tracks accuracy closely, and we report accuracy for the sweeps.
+With full CSI the model reaches \textbf{92.21\% accuracy} and \textbf{0.914 macro F1}, with 130,164 parameters and about 95 seconds of training. This is about 3.5 points below SignFi's comparable 95.72\% \cite{ma2018signfi}, reasonable given our much smaller network, lack of tuning, and single split instead of five fold cross validation. The baseline is strong enough to serve as a reference, since this study is concerned with relative changes as the budget shrinks rather than with absolute accuracy. Because every class has the same number of test samples, macro F1 tracks accuracy closely across every configuration (Table~\ref{tab:results}).
 
 \subsection{Effect of Each Budget Axis}
 
@@ -151,27 +151,28 @@ Figure~\ref{fig:sweeps} and Table~\ref{tab:results} show the results.
 \end{figure*}
 
 \begin{table}[t]
-  \caption{Budget results on lab data (seed 0). Full CSI is $S{=}30$, $A{=}3$, $T{=}200$. $\Delta$ is the change from baseline in points.}
+  \caption{Budget results on lab data (seed 0). Full CSI is $S{=}30$, $A{=}3$, $T{=}200$. $\Delta$ is the change in accuracy from baseline in points.}
   \label{tab:results}
   \centering
   \small
-  \begin{tabular}{lrrrr}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lrrrrr}
     \toprule
-    Budget & Input & Reduction & Acc.\ (\%) & $\Delta$ \\
+    Budget & Input & Red. & Acc.\ (\%) & F1 & $\Delta$ \\
     \midrule
-    Full CSI & 36,000 & 1$\times$ & 92.2 & 0.0 \\
+    Full CSI & 36,000 & 1$\times$ & 92.2 & 0.914 & 0.0 \\
     \midrule
-    $S = 15$ & 18,000 & 2$\times$ & 92.1 & $-$0.1 \\
-    $S = 8$  & 9,600 & 3.75$\times$ & 93.5 & +1.3 \\
-    $S = 4$  & 4,800 & 7.5$\times$ & 94.8 & +2.6 \\
-    $S = 2$  & 2,400 & 15$\times$ & \textbf{96.4} & +4.2 \\
+    $S = 15$ & 18,000 & 2$\times$ & 92.1 & 0.915 & $-$0.1 \\
+    $S = 8$  & 9,600 & 3.75$\times$ & 93.5 & 0.930 & +1.3 \\
+    $S = 4$  & 4,800 & 7.5$\times$ & 94.8 & 0.944 & +2.6 \\
+    $S = 2$  & 2,400 & 15$\times$ & \textbf{96.4} & 0.962 & +4.2 \\
     \midrule
-    $A = 2$ & 24,000 & 1.5$\times$ & 70.6 & $-$21.6 \\
-    $A = 1$ & 12,000 & 3$\times$ & 84.8 & $-$7.4 \\
+    $A = 2$ & 24,000 & 1.5$\times$ & 70.6 & 0.672 & $-$21.6 \\
+    $A = 1$ & 12,000 & 3$\times$ & 84.8 & 0.835 & $-$7.4 \\
     \midrule
-    $T = 100$ & 18,000 & 2$\times$ & 90.1 & $-$2.1 \\
-    $T = 50$  & 9,000 & 4$\times$ & 85.3 & $-$6.9 \\
-    $T = 25$  & 4,500 & 8$\times$ & 79.2 & $-$13.0 \\
+    $T = 100$ & 18,000 & 2$\times$ & 90.1 & 0.895 & $-$2.1 \\
+    $T = 50$  & 9,000 & 4$\times$ & 85.3 & 0.843 & $-$6.9 \\
+    $T = 25$  & 4,500 & 8$\times$ & 79.2 & 0.780 & $-$13.0 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -201,7 +202,7 @@ Under the 5 point rule, the minimum budget is \textbf{2 of 30 subcarriers} (4.2 
 
 \subsection{Lab to Home Generalization}
 
-A model trained on all lab data with full CSI scored \textbf{0.72\%} on the home test set, 4 correct out of 552, against a chance level of 0.36\% (Figure~\ref{fig:gen}). The same architecture trained on home data scored \textbf{89.5\%} on the same test set. The task is just as learnable in the home; what fails is the transfer.
+A model trained on all lab data with full CSI scored \textbf{0.72\%} on the home test set, 4 correct out of 552, against a chance level of 0.36\% (Figure~\ref{fig:gen}). Its macro F1 was 0.001. The same architecture trained on home data scored \textbf{89.5\%} (macro F1 0.882) on the same test set. The task is just as learnable in the home; what fails is the transfer.
 
 \begin{figure}[t]
   \centering
@@ -212,11 +213,11 @@ A model trained on all lab data with full CSI scored \textbf{0.72\%} on the home
 
 The physics explains why. CSI sums every path in the room, so walls, furniture, and device placement define a static multipath profile that differs completely between rooms, and the gesture is a small perturbation on top. A CNN learns the gesture as seen through one room's channel. This matches SignFi's lower combined lab and home accuracy \cite{ma2018signfi} and is the problem Widar3.0, EI, and CrossSense address \cite{zheng2019widar3, jiang2018ei, zhang2018crosssense}.
 
-Two details could make the gap larger than necessary. The home file contains both downlink and uplink CSI while the lab file has only downlink, and our loader picks the first four dimensional array, so we must confirm it loaded the downlink trace. We have also not verified that label numbering matches between files. Neither issue explains the high home to home accuracy, but either could worsen lab to home transfer. Checking both is the first item in our future work. Even if both checks pass, a near total failure across rooms is consistent with prior reports and would remain the main finding of this experiment.
+We checked one detail that could have inflated the gap. The home file contains both downlink and uplink CSI while the lab file has only downlink, and our loader picks the first four dimensional array. The loader output confirms that it selected the downlink trace (\texttt{csid\_home}), so both rooms use the same link direction. We have not yet verified that label numbering matches between the two files. A mismatch would not explain the high home to home accuracy, but it could worsen lab to home transfer, so checking it is the first item in our future work. Even if the labels match, a near total failure across rooms is consistent with prior reports and would remain the main finding of this experiment.
 
 \subsection{Cost}
 
-The baseline trained in 93 seconds, and the whole sweep fit in one free Colab session. Parameters change only in the first convolution (130,164 with three antennas, 129,012 with one), but a 2 subcarrier input needs about 15 times fewer convolution operations than the full input, which matters on an access point or embedded device.
+The baseline trained in about 95 seconds, reduced budgets trained in 15 to 97 seconds, and the whole sweep fit in one free Colab session. Parameters change only in the first convolution (130,164 with three antennas, 129,012 with one), but a 2 subcarrier input needs about 15 times fewer convolution operations than the full input, which matters on an access point or embedded device.
 
 %% ===================================================================
 \section{Discussion}
@@ -237,18 +238,18 @@ The generalization result puts this in perspective: environment shift cost about
   \item \textbf{One axis at a time.} Interactions between axes are untested.
   \item \textbf{Fixed hyperparameters.} Some configurations might improve with tuning.
   \item \textbf{One user, two rooms.} We cannot speak to generalization across people.
-  \item \textbf{Unverified data details.} The home trace direction and label alignment are unconfirmed.
+  \item \textbf{Unverified labels.} Label alignment between the lab and home files is unconfirmed.
 \end{itemize}
 
 \subsection{Future Work}
 
-Next steps are to (1) verify the home trace and labels; (2) repeat every configuration over at least three seeds; (3) test every single antenna and pair; (4) test combined budgets; and (5) fine tune the lab model with $k = 1, 2,$ or $5$ home samples per class to measure how much home data closes the gap. Beyond these, it would be valuable to learn which subcarriers to keep rather than spacing them evenly, to test whether reduced budgets transfer better across rooms, and to measure inference latency and energy on an embedded device such as the access point itself.
+Next steps are to (1) verify label alignment between files; (2) repeat every configuration over at least three seeds; (3) test every single antenna and pair; (4) test combined budgets; and (5) fine tune the lab model with $k = 1, 2,$ or $5$ home samples per class to measure how much home data closes the gap. Beyond these, it would be valuable to learn which subcarriers to keep rather than spacing them evenly, to test whether reduced budgets transfer better across rooms, and to measure inference latency and energy on an embedded device such as the access point itself.
 
 %% ===================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-We measured how much WiFi CSI a sign language recognizer needs, using SignFi's 276 signs and a compact CNN that trains in about 90 seconds on a free GPU. Full CSI gave 92.2\% accuracy. Removing subcarriers was free: 2 of 30 gave 96.4\% with a 15 times smaller input, likely because neighboring subcarriers are redundant and smaller inputs reduce overfitting. Removing time samples was costly, falling to 79.2\% at one eighth of the rate, because signs depend on fast motions. Antenna results were non monotonic and remain open. A lab trained model collapsed to near chance in a home while a home trained model did well, showing that environment shift is a far bigger obstacle than sensing budget. For ISAC, a network supporting WiFi gesture sensing can save on frequency resolution but should protect temporal sampling and pair any budget with a strategy for new environments. We hope this small study, and the reproducible notebook that accompanies it, offers a useful starting point for answering those questions with more seeds, more users, and more rooms.
+We measured how much WiFi CSI a sign language recognizer needs, using SignFi's 276 signs and a compact CNN that trains in about 95 seconds on a free GPU. Full CSI gave 92.2\% accuracy. Removing subcarriers was free: 2 of 30 gave 96.4\% with a 15 times smaller input, likely because neighboring subcarriers are redundant and smaller inputs reduce overfitting. Removing time samples was costly, falling to 79.2\% at one eighth of the rate, because signs depend on fast motions. Antenna results were non monotonic and remain open. A lab trained model collapsed to near chance in a home while a home trained model did well, showing that environment shift is a far bigger obstacle than sensing budget. For ISAC, a network supporting WiFi gesture sensing can save on frequency resolution but should protect temporal sampling and pair any budget with a strategy for new environments. We hope this small study, and the reproducible notebook that accompanies it, offers a useful starting point for answering those questions with more seeds, more users, and more rooms.
 
 \section*{Code Availability}
 Code and results: \url{https://github.com/an2thu/signfi-sensing-budget}. SignFi data: \url{https://yongsen.github.io/SignFi/}.
