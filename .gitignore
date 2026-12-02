@@ -1,0 +1,14 @@
+# SignFi data is large (1.4 GB per file); download it from the dataset site instead
+*.mat
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+# Python
+__pycache__/
+.ipynb_checkpoints/

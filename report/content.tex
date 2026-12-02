@@ -1,0 +1,254 @@
+%% ===================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Every WiFi receiver already measures the wireless channel. To decode a packet, it estimates how the signal on each subcarrier was attenuated and delayed, and stores that estimate as channel state information (CSI). When a person moves near the link, reflections off their body change the CSI. This side effect has been used to recognize gestures, track breathing, localize devices, and recognize sign language \cite{ma2019survey}. Integrated sensing and communication (ISAC) treats sensing as a first class network function, so the same waveform and hardware serve both data and perception \cite{liu2022isac}, and IEEE 802.11bf is standardizing WLAN sensing \cite{restuccia2021bf}.
+
+Sign language recognition is an appealing ISAC application. Cameras need light and line of sight and raise privacy concerns; data gloves are intrusive. A WiFi recognizer could run on an existing access point, work in the dark, and never record an image. SignFi \cite{ma2018signfi} showed this is feasible: using CSI from a commodity Intel 5300 card, it recognized 276 American Sign Language (ASL) words with 98.01\% accuracy in a lab and 98.91\% in a home.
+
+Like most WiFi sensing systems, SignFi uses all of its CSI: 30 subcarriers, 3 antennas, and 200 time samples per gesture. In an ISAC deployment, CSI is not free. Subcarriers add feedback overhead, antennas need radio chains, sensing packets consume airtime, and every input value costs compute on what may be a small device. If a task can be solved with a fraction of the CSI, the network can spend the rest on communication. This tradeoff between sensing quality and communication resources is at the heart of ISAC design, but it is rarely measured for a concrete and difficult recognition task. Knowing which parts of the CSI matter also tells hardware designers where to spend effort: a recognizer that only needs a few subcarriers could run on cheaper chips with limited CSI export, while one that needs high temporal resolution forces the network to schedule sensing packets often.
+
+This project asks: \emph{how much CSI does WiFi sign language recognition need?} We call the CSI given to the recognizer its \emph{sensing budget} and vary it along subcarriers, antennas, and time samples. We also ask whether a model trained in one room works in another, since deployment almost always means a new environment. A sensing budget is only useful if the resulting model can be deployed somewhere other than where its training data was collected. Our contributions are:
+\begin{itemize}
+  \item A reproducible PyTorch pipeline for SignFi that runs on a free Colab GPU, with phase sanitization, a budget operator, and a compact CNN of about 130 thousand parameters.
+  \item A full CSI baseline of 92.2\% accuracy and 0.914 macro F1 over 276 classes.
+  \item Controlled sweeps showing that subcarriers can be cut to 2 with no loss, that temporal resolution matters a great deal, and that antenna results are non monotonic.
+  \item Evidence that a lab trained model fails almost completely in a home (0.72\% accuracy), while a home trained model reaches 89.5\%.
+\end{itemize}
+
+%% ===================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{ISAC and WLAN sensing.}
+ISAC has grown into a design goal for 6G, where access points sense their surroundings using the signals they communicate with \cite{liu2022isac}. IEEE 802.11bf defines sensing sessions and the reporting of channel measurements \cite{restuccia2021bf}. A recurring theme is the cost of sensing: measurements must be requested, transmitted, and processed, so applications that need fewer of them leave more room for data.
+
+\paragraph{CSI based recognition.}
+WiSee \cite{pu2013wisee} used Doppler shifts to recognize whole body gestures throughout a home, and CARM \cite{wang2015carm} modeled the link between CSI dynamics and body part speed. The Linux 802.11n CSI Tool \cite{halperin2011tool}, which exposes 30 subcarrier groups on the Intel 5300, made this research widely accessible. CSI also supports localization, as in SpotFi \cite{kotaru2015spotfi}, and related RF work spans RFID based food sensing \cite{ha2020rfeats} and millimeter wave datasets such as MiliPoint \cite{cui2023milipoint}.
+
+\paragraph{WiFi sign language recognition.}
+SignFi \cite{ma2018signfi} scaled WiFi sign recognition from about 25 gestures to 276, using a CNN on CSI amplitude and sanitized phase. It reported 98.01\%, 98.91\%, and 94.81\% for lab, home, and combined data, and 95.72\% in the lab without its signal processing step. We use SignFi as a testbed rather than trying to beat it.
+
+\paragraph{Cross domain sensing.}
+CSI encodes a room's full multipath profile, so models tend to learn the environment along with the activity. EI \cite{jiang2018ei} learns environment independent features adversarially, CrossSense \cite{zhang2018crosssense} translates features between sites, and Widar3.0 \cite{zheng2019widar3} derives a body coordinate velocity profile that is largely independent of environment. WiMANS \cite{huang2024wimans} benchmarks multi user sensing across environments.
+
+\paragraph{Positioning.}
+Prior work almost always uses all available CSI. Dimensionality reduction, such as principal component analysis across subcarriers, sometimes appears as a preprocessing step, but it is chosen to improve accuracy rather than to measure how much information each dimension carries. We are not aware of a controlled study that varies subcarriers, antennas, and time samples independently on a large vocabulary sign recognition task and reports how accuracy changes with each. That gap, small as it is, is what this project fills. Our work is also complementary to the cross domain systems above: rather than proposing a new way to generalize, we measure how severe the environment problem is on SignFi so that it can be compared directly with the cost of reducing the sensing budget.
+
+%% ===================================================================
+\section{Background: What CSI Measures}
+\label{sec:background}
+
+For each packet, an OFDM receiver estimates a complex coefficient per subcarrier $k$ and antenna $a$, which is the sum of all propagation paths:
+\begin{equation}
+  H_a(f_k, t) = \sum_{p} \alpha_p(t)\, e^{-j 2\pi f_k \tau_p(t)},
+\end{equation}
+where $\alpha_p$ and $\tau_p$ are the attenuation and delay of path $p$. A moving hand changes the paths that reflect off it, so the CSI traces a pattern that depends on the motion. The Intel 5300 reports 30 subcarrier groups in a 20~MHz channel for up to 3 receive antennas \cite{halperin2011tool}, which gives the three budget axes:
+\begin{description}
+  \item[Subcarriers.] Indoor path delays are short, so the channel changes slowly across frequency and neighboring subcarriers are strongly correlated, suggesting redundancy.
+  \item[Antennas.] Antennas a fraction of a wavelength apart see different combinations of the same paths, which could help separate motions of different body parts.
+  \item[Time samples.] Fast finger motions produce rapid CSI changes, so fewer samples per gesture may blur those details.
+\end{description}
+Raw phase from commodity cards is corrupted by timing and frequency offsets that add a linear phase slope across subcarriers plus a constant. We remove this by unwrapping and detrending \cite{ma2019survey}. Carrier frequency offset changes from packet to packet and is harder to remove, but because it affects all subcarriers equally, its effect is largely absorbed by the constant term. Amplitude does not suffer from these offsets, but it is noisier and less sensitive to small motions, so most systems, including SignFi, use both amplitude and phase.
+
+%% ===================================================================
+\section{System and Method Design}
+\label{sec:method}
+
+Figure~\ref{fig:pipeline} summarizes the pipeline.
+
+\begin{figure*}[t]
+  \centering
+  \begin{tikzpicture}[
+      node distance=0.45cm,
+      box/.style={draw=black!60, rounded corners=2pt, fill=blue!6, align=center,
+                  font=\footnotesize, minimum height=1.05cm, text width=2.35cm},
+      arr/.style={-{Stealth[length=2mm]}, thick, black!60}]
+    \node[box] (raw) {SignFi CSI\\$200 \times 30 \times 3$\\complex};
+    \node[box, right=of raw] (pre) {Amplitude +\\sanitized phase\\$6 \times 200 \times 30$};
+    \node[box, right=of pre] (norm) {Per channel\\z score\\normalization};
+    \node[box, right=of norm, fill=orange!12] (bud) {Sensing budget\\keep $A$ antennas,\\$T$ steps, $S$ subcarriers};
+    \node[box, right=of bud] (cnn) {Small CNN\\3 conv blocks\\$\approx$130k params};
+    \node[box, right=of cnn] (out) {276 sign\\classes\\(accuracy, F1)};
+    \draw[arr] (raw) -- (pre); \draw[arr] (pre) -- (norm); \draw[arr] (norm) -- (bud);
+    \draw[arr] (bud) -- (cnn); \draw[arr] (cnn) -- (out);
+  \end{tikzpicture}
+  \caption{Processing pipeline. Only the sensing budget block (orange) changes between experiments.}
+  \label{fig:pipeline}
+\end{figure*}
+
+\subsection{Dataset}
+
+SignFi \cite{ma2018signfi} contains segmented downlink CSI for 276 ASL words performed by one user. The lab subset has 5,520 instances (20 per sign) and the home subset has 2,760 (10 per sign), recorded in a different room. Each instance is a complex $200 \times 30 \times 3$ array (time, subcarriers, antennas). With an 80/20 split, each sign has only 16 lab training examples and 8 home training examples. This small number of samples per class is the most important property of the dataset for our study: any model with many inputs can easily memorize the training set, so overfitting is a real risk, and it shapes how we interpret the budget results. The two files are 1.44~GB and 1.37~GB, and labels are integers from 1 to 276, which we shift to 0 to 275.
+
+\subsection{Preprocessing}
+
+Each instance is reordered to (antennas, time, subcarriers). Per antenna we keep the amplitude $|H|$ and a sanitized phase:
+\begin{equation}
+  \tilde{\phi}_k = \phi_k - \frac{\phi_{K} - \phi_{1}}{K - 1}\, (k - 1) - \frac{1}{K}\sum_{i=1}^{K} \phi_i ,
+\end{equation}
+where $\phi_k$ is the phase unwrapped across subcarrier index $k$ and $K = 30$. For simplicity we use the group index rather than the true subcarrier frequency, which is enough to remove a linear offset. This gives six channels of size $200 \times 30$, each normalized to zero mean and unit variance using statistics over the whole dataset. Lab and home data are normalized separately, which removes overall scale differences between the two rooms but not differences in the shape of the CSI.
+
+\subsection{Sensing Budget Operator}
+
+The budget operator $\mathcal{B}(X; S, A, T)$ maps the $6 \times 200 \times 30$ input to $2A \times T \times S$ by keeping $S$ evenly spaced subcarriers (with $S = 2$, the first and last), the first $A$ antennas with their amplitude and phase, and $T$ evenly spaced time samples. Time reduction is decimation rather than cropping: the whole gesture is covered at a lower effective sampling rate. The full input is 36,000 values, and the input size of any configuration is $2A \cdot T \cdot S$. Each sweep changes one axis and keeps the other two at their full values, so the effect of each axis is isolated. We test 30, 15, 8, 4, and 2 subcarriers; 3, 2, and 1 antennas; and 200, 100, 50, and 25 time samples, for ten configurations in total including the baseline.
+
+\subsection{Model}
+
+We use a small model so that the experiment measures input information rather than network capacity (Table~\ref{tab:model}). Each of three blocks is a $3 \times 3$ convolution, batch normalization, and ReLU. The first two are followed by $(2, 1)$ max pooling, which halves time but not subcarriers, since $S$ can be as small as 2. Adaptive average pooling collapses whatever spatial size remains to a single vector, so the same architecture works for every budget, followed by dropout of 0.4 and a linear layer with 276 outputs. A small model also keeps training fast: every configuration trains in about a minute and a half on a free GPU, which made the full sweep practical for a solo course project.
+
+\begin{table}[t]
+  \caption{CNN for the full input ($6 \times 200 \times 30$). Only the first convolution changes with the number of antennas.}
+  \label{tab:model}
+  \centering
+  \small
+  \begin{tabular}{lrr}
+    \toprule
+    Layer & Output shape & Params \\
+    \midrule
+    Conv $3{\times}3$, 32 + BN + ReLU & $32 \times 200 \times 30$ & 1,824 \\
+    MaxPool $(2,1)$ & $32 \times 100 \times 30$ & 0 \\
+    Conv $3{\times}3$, 64 + BN + ReLU & $64 \times 100 \times 30$ & 18,624 \\
+    MaxPool $(2,1)$ & $64 \times 50 \times 30$ & 0 \\
+    Conv $3{\times}3$, 128 + BN + ReLU & $128 \times 50 \times 30$ & 74,112 \\
+    Adaptive avg pool + flatten & 128 & 0 \\
+    Dropout 0.4 + Linear & 276 & 35,604 \\
+    \midrule
+    Total & & 130,164 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Training and Evaluation}
+
+All models use the same recipe with no per configuration tuning: Adam (learning rate $10^{-3}$, weight decay $10^{-4}$), cosine annealing over 40 epochs, batch size 64, and cross entropy with label smoothing of 0.1. Label smoothing and weight decay were chosen because the dataset has so few samples per class. Keeping the recipe fixed ensures that differences between budgets are not caused by differences in tuning. Lab experiments use a stratified 80/20 split with seed 0 (4,416 training and 1,104 test instances, exactly 16 and 4 per class). For generalization, \emph{train lab, test home} trains on all lab data and tests on a fixed 20\% split of home data (552 instances), and \emph{train home, test home} trains on the other 80\% of home data and tests on the same 552.
+
+We report accuracy and macro F1, input size, parameters, and training time. With 1,104 test instances, the 95\% confidence interval from test sampling is about $\pm$1.6 points near 90\% accuracy; this excludes variation from initialization and split. Following the proposal, the \emph{minimum sufficient budget} is the smallest setting within 5 points of the full CSI baseline.
+
+\subsection{Implementation}
+
+The pipeline is a Jupyter notebook using PyTorch, NumPy, SciPy, and scikit-learn on Google Colab with a T4 GPU. The loader falls back to \texttt{mat73} for MATLAB v7.3 files and finds the CSI and label arrays by shape. Sweep results are saved to Google Drive after each configuration so that a disconnected session can resume.
+
+%% ===================================================================
+\section{Evaluation}
+\label{sec:eval}
+
+All lab sweep numbers come from a single seed (seed 0) and the fixed split above.
+
+\subsection{Full CSI Baseline}
+
+With full CSI the model reaches \textbf{92.21\% accuracy} and \textbf{0.914 macro F1}, with 130,164 parameters and 93 seconds of training. This is about 3.5 points below SignFi's comparable 95.72\% \cite{ma2018signfi}, reasonable given our much smaller network, lack of tuning, and single split instead of five fold cross validation. The baseline is strong enough to serve as a reference, since this study is concerned with relative changes as the budget shrinks rather than with absolute accuracy. Because every class has the same number of test samples, macro F1 tracks accuracy closely, and we report accuracy for the sweeps.
+
+\subsection{Effect of Each Budget Axis}
+
+Figure~\ref{fig:sweeps} and Table~\ref{tab:results} show the results.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/budget_sweeps.pdf}
+  \caption{Lab test accuracy as one budget axis shrinks (seed 0). Error bars are 95\% binomial intervals. The dashed line is the full CSI baseline and the shaded band is the 5 point tolerance.}
+  \label{fig:sweeps}
+\end{figure*}
+
+\begin{table}[t]
+  \caption{Budget results on lab data (seed 0). Full CSI is $S{=}30$, $A{=}3$, $T{=}200$. $\Delta$ is the change from baseline in points.}
+  \label{tab:results}
+  \centering
+  \small
+  \begin{tabular}{lrrrr}
+    \toprule
+    Budget & Input & Reduction & Acc.\ (\%) & $\Delta$ \\
+    \midrule
+    Full CSI & 36,000 & 1$\times$ & 92.2 & 0.0 \\
+    \midrule
+    $S = 15$ & 18,000 & 2$\times$ & 92.1 & $-$0.1 \\
+    $S = 8$  & 9,600 & 3.75$\times$ & 93.5 & +1.3 \\
+    $S = 4$  & 4,800 & 7.5$\times$ & 94.8 & +2.6 \\
+    $S = 2$  & 2,400 & 15$\times$ & \textbf{96.4} & +4.2 \\
+    \midrule
+    $A = 2$ & 24,000 & 1.5$\times$ & 70.6 & $-$21.6 \\
+    $A = 1$ & 12,000 & 3$\times$ & 84.8 & $-$7.4 \\
+    \midrule
+    $T = 100$ & 18,000 & 2$\times$ & 90.1 & $-$2.1 \\
+    $T = 50$  & 9,000 & 4$\times$ & 85.3 & $-$6.9 \\
+    $T = 25$  & 4,500 & 8$\times$ & 79.2 & $-$13.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Subcarriers.}
+Removing subcarriers never hurt accuracy. Keeping 15 gave 92.1\%, and 8, 4, and 2 subcarriers \emph{increased} accuracy to 93.5\%, 94.8\%, and 96.4\%. The 2 subcarrier model sees 15 times less data yet is 4.2 points more accurate, a gain larger than the test sampling interval, though from one seed. Two explanations fit. First, neighboring subcarriers carry nearly the same motion information because indoor channels vary slowly across 20~MHz. Second, with only 16 examples per class, extra inputs mostly give the network more ways to memorize noise and room details, so a smaller input acts as a regularizer. The two kept subcarriers are also the least correlated pair in the band.
+
+\paragraph{Time samples.}
+Halving time samples to 100 cost 2.1 points, but 50 samples gave 85.3\% and 25 gave 79.2\%, a 13 point loss. Since we decimate, the model still sees the whole gesture, only with coarser timing. Many signs differ in fast finger and wrist motions, and a lower sampling rate blurs them. Unlike subcarriers, the time axis is not redundant.
+
+\paragraph{Antennas.}
+Keeping two antennas dropped accuracy to 70.6\%, but one antenna gave 84.8\%, which is \emph{better} than two. If antennas simply added information, accuracy would fall monotonically. Because we always keep the first $A$ antennas, the result may depend on a weak or correlated pair, or it may be single seed instability. A single run of a small network trained on 16 samples per class can vary by several points between seeds, and batch normalization statistics can be sensitive to which channels are present. Distinguishing these explanations requires training on every individual antenna and every pair over several seeds. Until that is done, we report the antenna numbers as observed and conclude only that removing antennas cost at least 7 points in our setup.
+
+\paragraph{Accuracy versus input size.}
+Figure~\ref{fig:size} shows that \emph{which} CSI is removed matters more than \emph{how much}. The $S = 15$ and $T = 100$ settings both use 18,000 values but score 92.1\% and 90.1\%; near 9,000 values, $S = 8$ scores 93.5\% while $T = 50$ scores 85.3\%, an 8 point gap at nearly the same input size. The subcarrier points form a line that rises as the input shrinks, while the time and antenna points fall below the baseline. For anyone designing a reduced sensing pipeline, this means that the choice of which dimension to compress is more important than the overall compression ratio.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/acc_vs_size.pdf}
+  \caption{Accuracy against input size (log scale). The dotted line is 5 points below baseline. Subcarrier cuts help while time and antenna cuts hurt, even at equal input size.}
+  \label{fig:size}
+\end{figure}
+
+\subsection{Minimum Sufficient Budget}
+
+Under the 5 point rule, the minimum budget is \textbf{2 of 30 subcarriers} (4.2 points above baseline, 15 times smaller input) and \textbf{100 of 200 time samples} (50 misses by 1.9 points). For antennas it is \textbf{undetermined}, since neither reduced setting passes and the trend is unreliable. We did not test combined reductions, such as 2 subcarriers with 100 time samples, which would be a 30 times reduction to 1,200 values. Because the subcarrier and time effects appear to come from different sources, redundancy on one side and loss of temporal detail on the other, it is plausible that they combine well, but this must be tested before it can be claimed.
+
+\subsection{Lab to Home Generalization}
+
+A model trained on all lab data with full CSI scored \textbf{0.72\%} on the home test set, 4 correct out of 552, against a chance level of 0.36\% (Figure~\ref{fig:gen}). The same architecture trained on home data scored \textbf{89.5\%} on the same test set. The task is just as learnable in the home; what fails is the transfer.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/generalization.pdf}
+  \caption{Generalization with full CSI. The lab trained model collapses to near chance in the home. The vertical line marks chance.}
+  \label{fig:gen}
+\end{figure}
+
+The physics explains why. CSI sums every path in the room, so walls, furniture, and device placement define a static multipath profile that differs completely between rooms, and the gesture is a small perturbation on top. A CNN learns the gesture as seen through one room's channel. This matches SignFi's lower combined lab and home accuracy \cite{ma2018signfi} and is the problem Widar3.0, EI, and CrossSense address \cite{zheng2019widar3, jiang2018ei, zhang2018crosssense}.
+
+Two details could make the gap larger than necessary. The home file contains both downlink and uplink CSI while the lab file has only downlink, and our loader picks the first four dimensional array, so we must confirm it loaded the downlink trace. We have also not verified that label numbering matches between files. Neither issue explains the high home to home accuracy, but either could worsen lab to home transfer. Checking both is the first item in our future work. Even if both checks pass, a near total failure across rooms is consistent with prior reports and would remain the main finding of this experiment.
+
+\subsection{Cost}
+
+The baseline trained in 93 seconds, and the whole sweep fit in one free Colab session. Parameters change only in the first convolution (130,164 with three antennas, 129,012 with one), but a 2 subcarrier input needs about 15 times fewer convolution operations than the full input, which matters on an access point or embedded device.
+
+%% ===================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Implications for ISAC}
+
+The three budget axes are not equally valuable. Frequency resolution can be given up almost entirely, which is encouraging because compressed CSI feedback and sensing reports often provide fewer subcarriers. The number of samples per gesture, which corresponds to how often sensing packets are captured, cannot drop much below half of SignFi's rate. In ISAC terms, sensing airtime, not spectral resolution, is the resource to protect.
+
+The generalization result puts this in perspective: environment shift cost about 90 points, while the largest budget effect cost about 22. A practical recognizer needs environment independent inputs \cite{zheng2019widar3}, adversarial training \cite{jiang2018ei}, or some labeled data from each new room. Whether smaller budgets also transfer better, by limiting the amount of room specific detail a model can memorize, is an open question that our subcarrier results hint at but do not answer. If it holds, reducing the budget would serve two goals at once: saving network resources and improving robustness.
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Single seed.} Each configuration was trained once; variation from initialization and split could be several points. The subcarrier trend is consistent across five settings, which gives some confidence, but the antenna result may be a seed artifact.
+  \item \textbf{Fixed antenna ordering.} We only kept the first $A$ antennas.
+  \item \textbf{One axis at a time.} Interactions between axes are untested.
+  \item \textbf{Fixed hyperparameters.} Some configurations might improve with tuning.
+  \item \textbf{One user, two rooms.} We cannot speak to generalization across people.
+  \item \textbf{Unverified data details.} The home trace direction and label alignment are unconfirmed.
+\end{itemize}
+
+\subsection{Future Work}
+
+Next steps are to (1) verify the home trace and labels; (2) repeat every configuration over at least three seeds; (3) test every single antenna and pair; (4) test combined budgets; and (5) fine tune the lab model with $k = 1, 2,$ or $5$ home samples per class to measure how much home data closes the gap. Beyond these, it would be valuable to learn which subcarriers to keep rather than spacing them evenly, to test whether reduced budgets transfer better across rooms, and to measure inference latency and energy on an embedded device such as the access point itself.
+
+%% ===================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We measured how much WiFi CSI a sign language recognizer needs, using SignFi's 276 signs and a compact CNN that trains in about 90 seconds on a free GPU. Full CSI gave 92.2\% accuracy. Removing subcarriers was free: 2 of 30 gave 96.4\% with a 15 times smaller input, likely because neighboring subcarriers are redundant and smaller inputs reduce overfitting. Removing time samples was costly, falling to 79.2\% at one eighth of the rate, because signs depend on fast motions. Antenna results were non monotonic and remain open. A lab trained model collapsed to near chance in a home while a home trained model did well, showing that environment shift is a far bigger obstacle than sensing budget. For ISAC, a network supporting WiFi gesture sensing can save on frequency resolution but should protect temporal sampling and pair any budget with a strategy for new environments. We hope this small study, and the reproducible notebook that accompanies it, offers a useful starting point for answering those questions with more seeds, more users, and more rooms.
+
+\section*{Code Availability}
+Code and results: \url{https://github.com/an2thu/signfi-sensing-budget}. SignFi data: \url{https://yongsen.github.io/SignFi/}.
