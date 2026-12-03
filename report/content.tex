@@ -180,6 +180,9 @@ Figure~\ref{fig:sweeps} and Table~\ref{tab:results} show the results.
 \paragraph{Subcarriers.}
 Removing subcarriers never hurt accuracy. Keeping 15 gave 92.1\%, and 8, 4, and 2 subcarriers \emph{increased} accuracy to 93.5\%, 94.8\%, and 96.4\%. The 2 subcarrier model sees 15 times less data yet is 4.2 points more accurate, a gain larger than the test sampling interval, though from one seed. Two explanations fit. First, neighboring subcarriers carry nearly the same motion information because indoor channels vary slowly across 20~MHz. Second, with only 16 examples per class, extra inputs mostly give the network more ways to memorize noise and room details, so a smaller input acts as a regularizer. The two kept subcarriers are also the least correlated pair in the band.
 
+\paragraph{Which two subcarriers?}
+The evenly spaced rule makes the 2 subcarrier setting keep group indices 0 and 29, the first and last of the 30 groups reported by the Intel 5300. In a 20~MHz channel the card reports every second OFDM subcarrier, so these groups correspond to subcarriers $-28$ and $+28$, about 8.75~MHz on either side of the center frequency and 17.5~MHz apart \cite{halperin2011tool}. They are the most widely separated pair available. For reference, the 4 subcarrier setting keeps indices 0, 10, 19, and 29, and the 8 subcarrier setting keeps 0, 4, 8, 12, 17, 21, 25, and 29. Because this pair came from a fixed rule rather than a search, our sweep shows that the two edge subcarriers are sufficient, but not that they are the best choice.
+
 \paragraph{Time samples.}
 Halving time samples to 100 cost 2.1 points, but 50 samples gave 85.3\% and 25 gave 79.2\%, a 13 point loss. Since we decimate, the model still sees the whole gesture, only with coarser timing. Many signs differ in fast finger and wrist motions, and a lower sampling rate blurs them. Unlike subcarriers, the time axis is not redundant.
 
