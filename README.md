@@ -19,7 +19,9 @@ WiFi channel state information (CSI) changes when people move near a link, so th
 | Train lab, test home | 36,000 | 0.72% (chance 0.36%) |
 | Train home, test home | 36,000 | 89.5% |
 
-**Takeaways:** subcarriers are redundant (2 of 30 is enough, and accuracy even goes up), time resolution matters, the antenna result is non monotonic and still unresolved, and moving from the lab to a home breaks the model completely. Full discussion is in the report.
+**Which subcarriers?** A follow up (`results/subcarrier_choice.csv`) shows that keeping the low edge subcarrier (group 0, subcarrier -28) is what matters: any choice that includes it scores 94 to 97%, while pairs without it score 88 to 92%.
+
+**Takeaways:** subcarriers are redundant (2 of 30 is enough, and accuracy even goes up, as long as group 0 is kept), time resolution matters, the antenna result is non monotonic and still unresolved, and moving from the lab to a home breaks the model completely. Full discussion is in the report.
 
 ## Repository layout
 
@@ -28,7 +30,7 @@ WiFi channel state information (CSI) changes when people move near a link, so th
 | `notebook/SignFi_ISAC_Project.ipynb` | Full pipeline for Google Colab, with outputs from the runs used in the report: data download, loading, preprocessing (amplitude + sanitized phase), sensing budget operator, CNN, budget sweeps, lab to home test |
 | `report/` | Final report source in ACM sigconf LaTeX (`main.tex`, `abstract.tex`, `content.tex`, `refs.bib`, figures) and a preview PDF |
 | `figures/` | Report figures and `make_figures.py`, which rebuilds them |
-| `results/budget_sweep.csv`, `results/generalization.csv` | Raw results from the notebook runs (accuracy, macro F1, params, training time) |
+| `results/budget_sweep.csv`, `results/generalization.csv`, `results/subcarrier_choice.csv` | Raw results from the notebook runs (accuracy, macro F1, params, training time) |
 | `docs/project_plan.md` | Research questions, timeline, progress log, open items |
 
 ## How to reproduce

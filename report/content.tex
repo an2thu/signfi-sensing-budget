@@ -79,7 +79,7 @@ Figure~\ref{fig:pipeline} summarizes the pipeline.
 
 \subsection{Dataset}
 
-SignFi \cite{ma2018signfi} contains segmented downlink CSI for 276 ASL words performed by one user. The lab subset has 5,520 instances (20 per sign) and the home subset has 2,760 (10 per sign), recorded in a different room. Each instance is a complex $200 \times 30 \times 3$ array (time, subcarriers, antennas). With an 80/20 split, each sign has only 16 lab training examples and 8 home training examples. This small number of samples per class is the most important property of the dataset for our study: any model with many inputs can easily memorize the training set, so overfitting is a real risk, and it shapes how we interpret the budget results. The two files are 1.44~GB and 1.37~GB, and labels are integers from 1 to 276, which we shift to 0 to 275.
+SignFi \cite{ma2018signfi} contains segmented downlink CSI for 276 ASL words performed by one user. The lab subset has 5,520 instances (20 per sign) and the home subset has 2,760 (10 per sign), recorded in a different room. Each instance is a complex $200 \times 30 \times 3$ array (time, subcarriers, antennas). With an 80/20 split, each sign has only 16 lab training examples and 8 home training examples. This small number of samples per class makes overfitting a real risk. The two files are 1.44~GB and 1.37~GB, and labels are integers from 1 to 276, which we shift to 0 to 275.
 
 \subsection{Preprocessing}
 
@@ -95,7 +95,7 @@ The budget operator $\mathcal{B}(X; S, A, T)$ maps the $6 \times 200 \times 30$ 
 
 \subsection{Model}
 
-We use a small model so that the experiment measures input information rather than network capacity (Table~\ref{tab:model}). Each of three blocks is a $3 \times 3$ convolution, batch normalization, and ReLU. The first two are followed by $(2, 1)$ max pooling, which halves time but not subcarriers, since $S$ can be as small as 2. Adaptive average pooling collapses whatever spatial size remains to a single vector, so the same architecture works for every budget, followed by dropout of 0.4 and a linear layer with 276 outputs. A small model also keeps training fast: every configuration trains in about a minute and a half on a free GPU, which made the full sweep practical for a solo course project.
+We use a small model so that the experiment measures input information rather than network capacity (Table~\ref{tab:model}). Each of three blocks is a $3 \times 3$ convolution, batch normalization, and ReLU. The first two are followed by $(2, 1)$ max pooling, which halves time but not subcarriers, since $S$ can be as small as 2. Adaptive average pooling collapses whatever spatial size remains to a single vector, so the same architecture works for every budget, followed by dropout of 0.4 and a linear layer with 276 outputs.
 
 \begin{table}[t]
   \caption{CNN for the full input ($6 \times 200 \times 30$). Only the first convolution changes with the number of antennas.}
@@ -178,10 +178,37 @@ Figure~\ref{fig:sweeps} and Table~\ref{tab:results} show the results.
 \end{table}
 
 \paragraph{Subcarriers.}
-Removing subcarriers never hurt accuracy. Keeping 15 gave 92.1\%, and 8, 4, and 2 subcarriers \emph{increased} accuracy to 93.5\%, 94.8\%, and 96.4\%. The 2 subcarrier model sees 15 times less data yet is 4.2 points more accurate, a gain larger than the test sampling interval, though from one seed. Two explanations fit. First, neighboring subcarriers carry nearly the same motion information because indoor channels vary slowly across 20~MHz. Second, with only 16 examples per class, extra inputs mostly give the network more ways to memorize noise and room details, so a smaller input acts as a regularizer. The two kept subcarriers are also the least correlated pair in the band.
+Removing subcarriers never hurt accuracy. Keeping 15 gave 92.1\%, and 8, 4, and 2 subcarriers \emph{increased} accuracy to 93.5\%, 94.8\%, and 96.4\%. The 2 subcarrier model sees 15 times less data yet is 4.2 points more accurate, a gain larger than the test sampling interval, though from one seed. Two explanations fit. First, neighboring subcarriers carry similar motion information because indoor channels vary slowly across 20~MHz. Second, with only 16 examples per class, extra inputs mostly give the network more ways to memorize noise and room details, so a smaller input acts as a regularizer.
 
 \paragraph{Which two subcarriers?}
-The evenly spaced rule makes the 2 subcarrier setting keep group indices 0 and 29, the first and last of the 30 groups reported by the Intel 5300. In a 20~MHz channel the card reports every second OFDM subcarrier, so these groups correspond to subcarriers $-28$ and $+28$, about 8.75~MHz on either side of the center frequency and 17.5~MHz apart \cite{halperin2011tool}. They are the most widely separated pair available. For reference, the 4 subcarrier setting keeps indices 0, 10, 19, and 29, and the 8 subcarrier setting keeps 0, 4, 8, 12, 17, 21, 25, and 29. Because this pair came from a fixed rule rather than a search, our sweep shows that the two edge subcarriers are sufficient, but not that they are the best choice.
+The evenly spaced rule makes the 2 subcarrier setting keep group indices 0 and 29, the first and last of the 30 groups reported by the Intel 5300. In a 20~MHz channel the card reports every second OFDM subcarrier, so these are subcarriers $-28$ and $+28$, about 17.5~MHz apart \cite{halperin2011tool}. Because this pair came from a fixed rule, we ran a follow up experiment with the same seed and split, comparing other pairs and single subcarriers (Table~\ref{tab:subchoice}).
+
+\begin{table}[t]
+  \caption{Which subcarriers to keep (lab data, seed 0). Group index and the OFDM subcarrier it corresponds to.}
+  \label{tab:subchoice}
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{llrr}
+    \toprule
+    Choice & Groups (subcarriers) & Acc.\ (\%) & F1 \\
+    \midrule
+    Band edges & 0, 29 ($-28$, $+28$) & \textbf{96.6} & 0.964 \\
+    Adjacent low & 0, 1 ($-28$, $-26$) & 96.3 & 0.962 \\
+    Single low edge & 0 ($-28$) & 94.3 & 0.939 \\
+    \midrule
+    Center & 14, 15 ($-1$, $+1$) & 92.4 & 0.919 \\
+    Quarter points & 7, 22 ($-14$, $+15$) & 91.2 & 0.907 \\
+    Adjacent high & 28, 29 ($+27$, $+28$) & 90.5 & 0.900 \\
+    Single center & 15 ($+1$) & 88.4 & 0.877 \\
+    Single high edge & 29 ($+28$) & 88.1 & 0.878 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The result is clear: frequency spread is not what matters, the low edge of the band is. Every choice that includes group 0 scores at least 94.3\%, and the adjacent pair 0 and 1 is almost as good as the widely spaced edge pair. Every choice without group 0 scores between 88.1\% and 92.4\%, at or below full CSI. Group 0 alone beats all 30 subcarriers together. The gaps of 4 to 6 points are well outside the test sampling interval. (The edge pair scored 96.6\% here versus 96.4\% in the sweep, a small difference due to nondeterministic GPU operations.)
+
+So subcarriers are not interchangeable. Multipath makes some frequencies more sensitive to a moving hand than others, and in this lab the low edge happened to capture the gesture best, while other subcarriers mostly added inputs to overfit on. Our recommendation is therefore to keep subcarrier $-28$ plus one neighbor. Because the most sensitive frequency depends on the room's multipath, this choice is likely specific to this lab and should be selected per environment rather than fixed.
 
 \paragraph{Time samples.}
 Halving time samples to 100 cost 2.1 points, but 50 samples gave 85.3\% and 25 gave 79.2\%, a 13 point loss. Since we decimate, the model still sees the whole gesture, only with coarser timing. Many signs differ in fast finger and wrist motions, and a lower sampling rate blurs them. Unlike subcarriers, the time axis is not redundant.
@@ -190,7 +217,7 @@ Halving time samples to 100 cost 2.1 points, but 50 samples gave 85.3\% and 25 g
 Keeping two antennas dropped accuracy to 70.6\%, but one antenna gave 84.8\%, which is \emph{better} than two. If antennas simply added information, accuracy would fall monotonically. Because we always keep the first $A$ antennas, the result may depend on a weak or correlated pair, or it may be single seed instability. A single run of a small network trained on 16 samples per class can vary by several points between seeds, and batch normalization statistics can be sensitive to which channels are present. Distinguishing these explanations requires training on every individual antenna and every pair over several seeds. Until that is done, we report the antenna numbers as observed and conclude only that removing antennas cost at least 7 points in our setup.
 
 \paragraph{Accuracy versus input size.}
-Figure~\ref{fig:size} shows that \emph{which} CSI is removed matters more than \emph{how much}. The $S = 15$ and $T = 100$ settings both use 18,000 values but score 92.1\% and 90.1\%; near 9,000 values, $S = 8$ scores 93.5\% while $T = 50$ scores 85.3\%, an 8 point gap at nearly the same input size. The subcarrier points form a line that rises as the input shrinks, while the time and antenna points fall below the baseline. For anyone designing a reduced sensing pipeline, this means that the choice of which dimension to compress is more important than the overall compression ratio.
+Figure~\ref{fig:size} shows that \emph{which} CSI is removed matters more than \emph{how much}. The $S = 15$ and $T = 100$ settings both use 18,000 values but score 92.1\% and 90.1\%; near 9,000 values, $S = 8$ scores 93.5\% while $T = 50$ scores 85.3\%, an 8 point gap at nearly the same input size. The subcarrier points form a line that rises as the input shrinks, while the time and antenna points fall below the baseline.
 
 \begin{figure}[t]
   \centering
@@ -201,7 +228,7 @@ Figure~\ref{fig:size} shows that \emph{which} CSI is removed matters more than \
 
 \subsection{Minimum Sufficient Budget}
 
-Under the 5 point rule, the minimum budget is \textbf{2 of 30 subcarriers} (4.2 points above baseline, 15 times smaller input) and \textbf{100 of 200 time samples} (50 misses by 1.9 points). For antennas it is \textbf{undetermined}, since neither reduced setting passes and the trend is unreliable. We did not test combined reductions, such as 2 subcarriers with 100 time samples, which would be a 30 times reduction to 1,200 values. Because the subcarrier and time effects appear to come from different sources, redundancy on one side and loss of temporal detail on the other, it is plausible that they combine well, but this must be tested before it can be claimed.
+Under the 5 point rule, the minimum budget is \textbf{2 of 30 subcarriers} (4.2 points above baseline, 15 times smaller input; a single well chosen subcarrier, group 0, also passes at 94.3\% with a 30 times smaller input) and \textbf{100 of 200 time samples} (50 misses by 1.9 points). For antennas it is \textbf{undetermined}, since neither reduced setting passes and the trend is unreliable. We did not test combined reductions, such as 2 subcarriers with 100 time samples, which would be a 30 times reduction to 1,200 values. Because the subcarrier and time effects appear to come from different sources, redundancy on one side and loss of temporal detail on the other, it is plausible that they combine well, but this must be tested before it can be claimed.
 
 \subsection{Lab to Home Generalization}
 
@@ -228,7 +255,7 @@ The baseline trained in about 95 seconds, reduced budgets trained in 15 to 97 se
 
 \subsection{Implications for ISAC}
 
-The three budget axes are not equally valuable. Frequency resolution can be given up almost entirely, which is encouraging because compressed CSI feedback and sensing reports often provide fewer subcarriers. The number of samples per gesture, which corresponds to how often sensing packets are captured, cannot drop much below half of SignFi's rate. In ISAC terms, sensing airtime, not spectral resolution, is the resource to protect.
+The three budget axes are not equally valuable. Frequency resolution can be given up almost entirely, as long as the right subcarrier is kept, which is encouraging because compressed CSI feedback and sensing reports often provide fewer subcarriers. The number of samples per gesture, which corresponds to how often sensing packets are captured, cannot drop much below half of SignFi's rate. In ISAC terms, sensing airtime, not spectral resolution, is the resource to protect.
 
 The generalization result puts this in perspective: environment shift cost about 90 points, while the largest budget effect cost about 22. A practical recognizer needs environment independent inputs \cite{zheng2019widar3}, adversarial training \cite{jiang2018ei}, or some labeled data from each new room. Whether smaller budgets also transfer better, by limiting the amount of room specific detail a model can memorize, is an open question that our subcarrier results hint at but do not answer. If it holds, reducing the budget would serve two goals at once: saving network resources and improving robustness.
 
@@ -246,13 +273,13 @@ The generalization result puts this in perspective: environment shift cost about
 
 \subsection{Future Work}
 
-Next steps are to (1) verify label alignment between files; (2) repeat every configuration over at least three seeds; (3) test every single antenna and pair; (4) test combined budgets; and (5) fine tune the lab model with $k = 1, 2,$ or $5$ home samples per class to measure how much home data closes the gap. Beyond these, it would be valuable to learn which subcarriers to keep rather than spacing them evenly, to test whether reduced budgets transfer better across rooms, and to measure inference latency and energy on an embedded device such as the access point itself.
+Next steps are to (1) verify label alignment between files; (2) repeat every configuration over at least three seeds; (3) test every single antenna and pair; (4) test combined budgets; and (5) fine tune the lab model with $k = 1, 2,$ or $5$ home samples per class to measure how much home data closes the gap. Beyond these, it would be valuable to scan all 30 subcarriers individually and learn which to keep in each environment, since the follow up experiment shows that the choice matters, to test whether reduced budgets transfer better across rooms, and to measure inference latency and energy on an embedded device such as the access point itself.
 
 %% ===================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-We measured how much WiFi CSI a sign language recognizer needs, using SignFi's 276 signs and a compact CNN that trains in about 95 seconds on a free GPU. Full CSI gave 92.2\% accuracy. Removing subcarriers was free: 2 of 30 gave 96.4\% with a 15 times smaller input, likely because neighboring subcarriers are redundant and smaller inputs reduce overfitting. Removing time samples was costly, falling to 79.2\% at one eighth of the rate, because signs depend on fast motions. Antenna results were non monotonic and remain open. A lab trained model collapsed to near chance in a home while a home trained model did well, showing that environment shift is a far bigger obstacle than sensing budget. For ISAC, a network supporting WiFi gesture sensing can save on frequency resolution but should protect temporal sampling and pair any budget with a strategy for new environments. We hope this small study, and the reproducible notebook that accompanies it, offers a useful starting point for answering those questions with more seeds, more users, and more rooms.
+We measured how much WiFi CSI a sign language recognizer needs, using SignFi's 276 signs and a compact CNN that trains in about 95 seconds on a free GPU. Full CSI gave 92.2\% accuracy. Removing subcarriers was free: 2 of 30 gave 96.4\% with a 15 times smaller input, and a follow up showed that the key is keeping the low edge subcarrier ($-28$), not spreading the pair across the band. Removing time samples was costly, falling to 79.2\% at one eighth of the rate, because signs depend on fast motions. Antenna results were non monotonic and remain open. A lab trained model collapsed to near chance in a home while a home trained model did well, showing that environment shift is a far bigger obstacle than sensing budget. For ISAC, a network supporting WiFi gesture sensing can save on frequency resolution but should protect temporal sampling and pair any budget with a strategy for new environments.
 
 \section*{Code Availability}
 Code and results: \url{https://github.com/an2thu/signfi-sensing-budget}. SignFi data: \url{https://yongsen.github.io/SignFi/}.
